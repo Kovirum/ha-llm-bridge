@@ -1,0 +1,22 @@
+list_tools:
+  name: List tools
+  description: Returns a list of all available tools from selected LLM APIs.
+  fields: {}
+call_tool:
+  name: Call tool
+  description: Calls a tool by name from selected LLM APIs.
+  fields:
+    tool_name:
+      name: Tool name
+      description: The name of the tool to call.
+      required: true
+      example: add_memory
+      selector:
+        text:
+    tool_args:
+      name: Tool arguments
+      description: Arguments to pass to the tool.
+      required: false
+      example: '{"text": "test"}'
+      selector:
+        object:
