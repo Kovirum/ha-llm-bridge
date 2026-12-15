@@ -54,6 +54,7 @@ class BridgeTool:
 
     api_id: str
     api_name: str
+    requires_admin: bool
     instance: llm.APIInstance
     tool: llm.Tool
     parameters: dict[str, Any]
@@ -74,6 +75,7 @@ class BridgeTool:
         data: dict[str, Any] = {
             "api_id": self.api_id,
             "api_name": self.api_name,
+            "requires_admin": self.requires_admin,
             "name": self.name,
             "description": self.description,
             "parameters": self.parameters,
@@ -91,6 +93,7 @@ class ApiTools:
 
     api_id: str
     api_name: str
+    requires_admin: bool
     tools: list[BridgeTool]
 
 
@@ -222,6 +225,7 @@ def _make_bridge_tool(
     return BridgeTool(
         api_id=instance.api.id,
         api_name=instance.api.name,
+        requires_admin=instance.api.requires_admin,
         instance=instance,
         tool=tool,
         parameters=_parameters_schema(instance, tool),
@@ -234,10 +238,26 @@ async def _async_get_api_tools(
     api: llm.API,
     llm_context: llm.LLMContext,
     selection: ToolSelection | None,
+    *,
+    config_flow_discovery: bool = False,
 ) -> ApiTools | None:
-    """Return the allowed tools of an authorized API instance."""
+    """Return the allowed tools of an authorized API instance.
+
+    Configuration flow HTTP endpoints are administrator-only, but their flow
+    context does not include the user ID of the administrator running the flow.
+    During config flow discovery, admin-only APIs are therefore initialized
+    directly so they can appear in the catalog. Runtime calls always go through
+    the authorized helper.
+    """
     try:
-        instance = await llm.async_get_authorized_api_instance(api, llm_context)
+        if (
+            config_flow_discovery
+            and api.requires_admin
+            and (llm_context.context is None or llm_context.context.user_id is None)
+        ):
+            instance = await api.async_get_api_instance(llm_context)
+        else:
+            instance = await llm.async_get_authorized_api_instance(api, llm_context)
     except Unauthorized:
         _LOGGER.debug("Not authorized to inspect LLM API %s", api.id)
         return None
@@ -258,22 +278,39 @@ async def _async_get_api_tools(
         tools.append(_make_bridge_tool(instance, tool))
 
     tools.sort(key=lambda item: item.name.casefold())
-    return ApiTools(api_id=api.id, api_name=api.name, tools=tools)
+    return ApiTools(
+        api_id=api.id,
+        api_name=api.name,
+        requires_admin=api.requires_admin,
+        tools=tools,
+    )
 
 
 async def async_discover_apis(
     hass: HomeAssistant,
     llm_context: llm.LLMContext,
+    *,
+    config_flow_discovery: bool = False,
 ) -> list[ApiTools]:
-    """Discover all LLM APIs and their tools that are accessible in this context."""
+    """Discover registered LLM APIs and their tools.
+
+    With config_flow_discovery enabled, admin-only APIs are included even though
+    the administrator-only config flow does not carry a user ID in its context.
+    """
     apis = sorted(
         llm.async_get_apis(hass),
         key=lambda api: (api.name.casefold(), api.id),
     )
     result: list[ApiTools] = []
     for api in apis:
-        api_tools = await _async_get_api_tools(hass, api, llm_context, None)
-        if api_tools is not None and api_tools.tools:
+        api_tools = await _async_get_api_tools(
+            hass,
+            api,
+            llm_context,
+            None,
+            config_flow_discovery=config_flow_discovery,
+        )
+        if api_tools is not None:
             result.append(api_tools)
     return result
 

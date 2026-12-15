@@ -47,6 +47,7 @@ class _FlowApi:
     name: str
     tools: dict[str, str] = field(default_factory=dict)
     available: bool = True
+    requires_admin: bool = False
 
 
 def _shorten(text: str, limit: int) -> str:
@@ -63,6 +64,16 @@ def _tool_label(name: str, description: str, available: bool) -> str:
     label = _shorten(label, 160)
     if not available:
         label = f"{label} (currently unavailable)"
+    return label
+
+
+def _api_label(entry: _FlowApi) -> str:
+    """Build a readable selector label for an API."""
+    if not entry.available:
+        return f"{entry.api_id} (currently unavailable)"
+    label = f"{entry.name} ({entry.api_id})"
+    if entry.requires_admin:
+        label = f"{label} - admin only"
     return label
 
 
@@ -112,12 +123,17 @@ class _BridgeSelectionFlowMixin:
             self.hass,
             user_id=self._flow_user_id(),
         )
-        discovered = await async_discover_apis(self.hass, llm_context)
+        discovered = await async_discover_apis(
+            self.hass,
+            llm_context,
+            config_flow_discovery=True,
+        )
         self._bridge_apis = {
             api.api_id: _FlowApi(
                 api_id=api.api_id,
                 name=api.api_name,
                 tools={tool.name: tool.description for tool in api.tools},
+                requires_admin=api.requires_admin,
             )
             for api in discovered
         }
@@ -177,11 +193,7 @@ class _BridgeSelectionFlowMixin:
         options = [
             SelectOptionDict(
                 value=entry.api_id,
-                label=(
-                    f"{entry.name} ({entry.api_id})"
-                    if entry.available
-                    else f"{entry.api_id} (currently unavailable)"
-                ),
+                label=_api_label(entry),
             )
             for entry in entries
         ]

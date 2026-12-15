@@ -59,6 +59,7 @@ Rules:
 - Explicit tool selections are stored by tool name. If a selected tool is temporarily unavailable for a request, it is simply omitted from that request. Tools added later are not enabled automatically unless the API uses the wildcard.
 - Changing options automatically reloads the integration.
 - If a previously configured API or tool is currently unavailable, it stays visible in the options flow and can be kept or removed.
+- **Admin-only APIs remain visible to administrators.** APIs with `requires_admin=True`, such as the built-in Home Assistant API or the KNX API, are listed in the admin-only configuration flow with an `admin only` marker. Selecting one only adds it to the allowlist; every runtime request still checks that the caller is an administrator. There is no separate toggle because the configuration flow itself is only available to administrators.
 
 The stored options use this format:
 
@@ -82,6 +83,7 @@ Returns the enabled tools that are currently available. The service supports res
 Each tool entry contains:
 
 - `api_id` and `api_name`: the LLM API that provides the tool.
+- `requires_admin`: `true` when the API only accepts administrator callers.
 - `name`, `title`, and `description`: the upstream tool metadata.
 - `parameters`: the JSON Schema of the tool arguments, generated from the upstream schema.
 - `annotations`: tool safety annotations when the upstream tool provides them.
@@ -94,6 +96,7 @@ Example response:
     {
       "api_id": "assist",
       "api_name": "Device control",
+      "requires_admin": false,
       "name": "HassTurnOn",
       "description": "Turns on/opens a device or entity",
       "parameters": {
@@ -184,15 +187,16 @@ response_variable: result
 
 LLM Bridge contributes two tools to Home Assistant LLM APIs:
 
-- `ha_llm_bridge__list_external_tools` returns the enabled tools with `api_id`, `api_name`, `name`, description, JSON parameter schema, and annotations.
+- `ha_llm_bridge__list_external_tools` returns the enabled tools with `api_id`, `api_name`, `requires_admin`, `name`, description, JSON parameter schema, and annotations.
 - `ha_llm_bridge__call_external_tool` accepts `tool_name`, an optional `api_id`, and an optional `tool_args` object.
 
 The bridge does not expose tools that are not selected in the configuration, and it does not expose its own tools.
 
 ## Permissions and context
 
-- **Permissions are checked on every request.** Admin-only LLM APIs are accessed through Home Assistant's authorized API instance mechanism. If the caller is not an administrator, those APIs are unavailable and are omitted from discovery. A service call without a user in its context cannot access admin-only APIs.
-- **Service calls keep the action call context.** The upstream tool receives the service call's context. The request language comes from the Home Assistant configuration. The device ID is not set, and the assistant identifier is `conversation`.
+- **Permissions are checked on every request.** Admin-only LLM APIs are accessed through Home Assistant's authorized API instance mechanism. If the caller is not an administrator, those APIs are unavailable and are omitted from discovery. A service call without a user in its context cannot access admin-only APIs. Selecting an admin-only API in the configuration flow does not grant access to non-administrators.
+- **Configuration flows are administrator-only.** Admin-only APIs are shown in the API selection step with an `admin only` marker so administrators can configure them, including Home Assistant's own API. Tool discovery inside configuration flows bypasses the admin check only for building this catalog; runtime discovery and invocation always enforce authorization.
+- **Service calls keep the action call context.** The upstream tool receives the service call's context. The request language comes from the Home Assistant configuration. The device ID is not set, and the assistant identifier is `conversation`. Scripts and automations without an administrator user in their context cannot call admin-only APIs; call them from an administrator context, such as an authenticated administrator session or API token.
 - **LLM tool calls keep the incoming LLM context unchanged.** Tool availability and permission checks see the same context as the originating conversation.
 - **Configuration is an allowlist, not a security boundary between tools.** Anyone who can call `ha_llm_bridge.call_tool` or invoke the bridge's LLM tools can use every tool you enabled. Enable only the APIs and tools that the caller should be able to use, and review tool annotations before exposing destructive tools.
 
@@ -212,4 +216,4 @@ Version 0.3.0 changes how configuration is stored. Config entries are migrated a
 - **A tool is enabled but missing from the list.** The upstream API may not provide that tool for the current context, or the caller may not have permission to use the API. For tools that appear only in some contexts, enable **Expose all tools** for the API.
 - **`api_id` is required.** Two or more enabled APIs provide a tool with the same name. Call `list_tools` and pass the required `api_id`.
 - **A tool call fails with invalid arguments.** Compare `tool_args` with the `parameters` JSON Schema returned by `list_tools`.
-- **Admin-only tools are unavailable.** Service calls must carry the context of an administrator user, and LLM calls must originate from an administrator conversation.
+- **Admin-only tools are unavailable.** Service calls must carry the context of an administrator user, and LLM calls must originate from an administrator conversation. Admin-only APIs such as `homeassistant` are listed in the configuration flow with an `admin only` marker; if one is missing there, check that its integration is loaded and registered an LLM API.
