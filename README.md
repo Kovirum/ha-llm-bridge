@@ -18,14 +18,13 @@ LLM Bridge does not implement tools itself and does not replace an LLM provider.
 
 ### HACS
 
-1. Open HACS in Home Assistant.
-2. Open the three-dot menu and choose **Custom repositories**.
-3. Add `https://github.com/Kovirum/ha-llm-bridge` as an **Integration** repository.
-4. Install **LLM Bridge** from HACS and restart Home Assistant.
+LLM Bridge is available on the Home Assistant Marketplace:
+
+[![image](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=kovirum&repository=ha-llm-bridge&category=integration)
 
 ### Manual installation
 
-Copy `custom_components/ha_llm_bridge` into the `custom_components` directory of your Home Assistant configuration, then restart Home Assistant.
+Copy `custom_components/ha_llm_bridge` from [latest release](https://github.com/kovirum/ha-llm-bridge/releases/latest) into the `custom_components` [directory ](https://developers.home-assistant.io/docs/creating_integration_file_structure/#where-home-assistant-looks-for-integrations) of your Home Assistant configuration, then restart Home Assistant.
 
 ## How it works
 
