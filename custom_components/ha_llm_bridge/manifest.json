@@ -1,0 +1,13 @@
+{
+  "domain": "ha_llm_bridge",
+  "name": "LLM Bridge",
+  "codeowners": ["@Kovirum"],
+  "config_flow": true,
+  "dependencies": ["llm"],
+  "documentation": "https://github.com/Kovirum/ha-llm-bridge",
+  "issue_tracker": "https://github.com/Kovirum/ha-llm-bridge/issues",
+  "integration_type": "service",
+  "iot_class": "local_push",
+  "single_config_entry": true,
+  "version": "0.3.0"
+}

@@ -1,0 +1,38 @@
+list_tools:
+  name: List tools
+  description: >-
+    Return the external LLM tools enabled in LLM Bridge, including their API ID,
+    description, and JSON parameter schema.
+  fields: {}
+
+call_tool:
+  name: Call tool
+  description: Call an external LLM tool that is enabled in LLM Bridge.
+  fields:
+    tool_name:
+      name: Tool name
+      description: >-
+        Name of the external tool to call. Use list_tools to discover enabled
+        tool names.
+      required: true
+      example: HassTurnOn
+      selector:
+        text:
+    api_id:
+      name: API ID
+      description: >-
+        Optional ID of the LLM API that provides the tool. Required when more
+        than one enabled API provides a tool with the same name.
+      required: false
+      example: assist
+      selector:
+        text:
+    tool_args:
+      name: Tool arguments
+      description: >-
+        Arguments passed to the tool. The arguments must match the parameters
+        schema returned by list_tools.
+      required: false
+      example: '{"name": "Kitchen light"}'
+      selector:
+        object:

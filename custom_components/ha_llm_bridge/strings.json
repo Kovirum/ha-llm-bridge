@@ -1,0 +1,43 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "LLM Bridge",
+        "description": "Choose the LLM APIs whose tools should be exposed through LLM Bridge. Leaving the selection empty exposes nothing. You can choose individual tools in the next steps.",
+        "data": {
+          "apis": "LLM APIs"
+        }
+      },
+      "tools": {
+        "title": "Select tools",
+        "description": "Choose which tools from {api_name} ({api_id}) should be available through LLM Bridge. Enable 'Expose all tools' to include every tool of this API, including tools that become available later. If no tools are selected, this API is not exposed.",
+        "data": {
+          "all_tools": "Expose all tools",
+          "tools": "Tools to expose"
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "LLM Bridge is already configured. Edit its options instead."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "LLM Bridge options",
+        "description": "Choose the LLM APIs whose tools should be exposed through LLM Bridge. Clearing the selection disables all forwarding. You can choose individual tools in the next steps.",
+        "data": {
+          "apis": "LLM APIs"
+        }
+      },
+      "tools": {
+        "title": "Select tools",
+        "description": "Choose which tools from {api_name} ({api_id}) should be available through LLM Bridge. Enable 'Expose all tools' to include every tool of this API, including tools that become available later. If no tools are selected, this API is not exposed.",
+        "data": {
+          "all_tools": "Expose all tools",
+          "tools": "Tools to expose"
+        }
+      }
+    }
+  }
+}
