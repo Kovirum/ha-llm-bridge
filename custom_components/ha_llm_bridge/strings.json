@@ -64,7 +64,7 @@
       },
       "description_api": {
         "title": "API description for {api_name}",
-        "description": "Enter an optional description for {api_name} ({api_id}). It is returned by list_apis. Leave the field empty to remove the bridge-local description.",
+        "description": "Edit the optional description for {api_name} ({api_id}), returned by list_apis. The saved bridge-local description is prefilled when present. Clear the field and submit to remove it.",
         "data": {
           "description": "API description"
         }
@@ -78,7 +78,7 @@
       },
       "description_tool_value": {
         "title": "Description for {tool_name}",
-        "description": "Enter an optional description for tool {tool_name} from API {api_id}. Leave the field empty to use the upstream tool description again. Do not include secrets: descriptions are sent to the LLM.",
+        "description": "Edit the optional description for tool {tool_name} from API {api_id}. The field is prefilled with the saved override or the upstream tool description. Clear the field and submit to restore the upstream description. Do not include secrets: descriptions are sent to the LLM.",
         "data": {
           "description": "Tool description"
         }

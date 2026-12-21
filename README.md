@@ -62,7 +62,7 @@ Rules:
 - Selecting an API does not automatically expose it. It is exposed only if at least one tool is selected, or if **Expose all tools** is enabled.
 - **Expose all tools** stores a wildcard for that API. It keeps working when the API adds tools later or when its tool list depends on the request context.
 - Explicit tool selections are stored by tool name. If a selected tool is temporarily unavailable for a request, it is simply omitted from that request. Tools added later are not enabled automatically unless the API uses the wildcard.
-- Changing options automatically reloads the integration.
+- Changes apply immediately without reloading the integration or re-registering its services. This keeps response-returning services available to already open Home Assistant pages and conversations.
 - If a previously configured API or tool is currently unavailable, it stays visible in the options flow and can be kept or removed.
 - **Admin-only APIs remain visible to administrators.** APIs with `requires_admin=True`, such as the built-in Home Assistant API or the KNX API, are listed in the admin-only configuration flow with an `admin only` marker. Selecting one only adds it to the allowlist; every runtime request still checks that the caller is an administrator. There is no separate toggle because the configuration flow itself is only available to administrators.
 
@@ -83,7 +83,8 @@ Home Assistant does not provide descriptions for LLM APIs, and some tools may ha
 
 - An API description is returned by `list_apis` and `ha_llm_bridge__list_apis`. If none is configured, the description is an empty string.
 - A tool description overrides the upstream tool description in `list_tools` and `ha_llm_bridge__list_tools_in_api`. If none is configured, the upstream description is used; if that is also missing, the description is an empty string.
-- Descriptions are optional and limited to 500 characters. Emptying a field removes the bridge-local description or override.
+- Descriptions are optional and limited to 500 characters. The editor prefills the saved API description, or the saved tool override, or the upstream tool description. Clearing an API field removes its bridge-local description; clearing a tool field removes the override and restores the upstream description.
+- Description inputs use suggested values rather than binding defaults, so clearing a prefilled field and submitting it actually removes the override.
 - Descriptions are bridge-local metadata: Home Assistant and the original integration do not see them.
 - Descriptions never affect visibility or permissions. An API or tool must already be enabled and available to the caller before its description is returned.
 - Do not put secrets in descriptions. They are included in tool discovery responses sent to the LLM.
