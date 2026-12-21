@@ -25,6 +25,14 @@
     "step": {
       "init": {
         "title": "LLM Bridge options",
+        "description": "Choose what you want to change. Tool access controls which APIs and tools are exposed. Descriptions are optional bridge-local text shown to models during discovery.",
+        "menu_options": {
+          "select_tools": "APIs and tools",
+          "descriptions_api": "Descriptions"
+        }
+      },
+      "select_apis": {
+        "title": "Select APIs",
         "description": "Choose the LLM APIs whose tools should be exposed through LLM Bridge. Clearing the selection disables all forwarding. You can choose individual tools in the next steps. APIs marked 'admin only' are available only to administrator callers; selecting them here does not bypass that check.",
         "data": {
           "apis": "LLM APIs"
@@ -37,7 +45,52 @@
           "all_tools": "Expose all tools",
           "tools": "Tools to expose"
         }
+      },
+      "descriptions_api": {
+        "title": "Choose an API",
+        "description": "Choose the API whose bridge-local description or tool descriptions you want to edit. Descriptions never make an API or tool visible; access is still controlled by the API and tool selection and by runtime authorization.",
+        "data": {
+          "api_id": "LLM API"
+        }
+      },
+      "descriptions_menu": {
+        "title": "Descriptions for {api_name}",
+        "description": "Edit the optional description of API {api_id} or of one of its tools. Descriptions are shown only to callers that can already discover the API or tool. Do not include secrets: descriptions are sent to the LLM.",
+        "menu_options": {
+          "description_api": "Edit API description",
+          "description_tool": "Edit a tool description",
+          "descriptions_done": "Save and finish"
+        }
+      },
+      "description_api": {
+        "title": "API description for {api_name}",
+        "description": "Enter an optional description for {api_name} ({api_id}). It is returned by list_apis. Leave the field empty to remove the bridge-local description.",
+        "data": {
+          "description": "API description"
+        }
+      },
+      "description_tool": {
+        "title": "Choose a tool",
+        "description": "Choose a tool from API {api_id} whose description should be edited. The list includes currently available tools and tools with saved descriptions.",
+        "data": {
+          "tool": "Tool"
+        }
+      },
+      "description_tool_value": {
+        "title": "Description for {tool_name}",
+        "description": "Enter an optional description for tool {tool_name} from API {api_id}. Leave the field empty to use the upstream tool description again. Do not include secrets: descriptions are sent to the LLM.",
+        "data": {
+          "description": "Tool description"
+        }
       }
+    },
+    "error": {
+      "description_too_long": "The description is too long. Shorten it and try again.",
+      "invalid_api": "The selected API is not available in this flow.",
+      "invalid_tool": "The selected tool is not available for this API."
+    },
+    "abort": {
+      "no_apis": "No LLM APIs are available to describe."
     }
   }
 }
