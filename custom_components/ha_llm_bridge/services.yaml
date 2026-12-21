@@ -1,9 +1,27 @@
+list_apis:
+  name: List APIs
+  description: >-
+    Return the external LLM APIs enabled in LLM Bridge that currently provide
+    at least one available tool, with their IDs, names, optional descriptions,
+    and exposed tool counts.
+  fields: {}
+
 list_tools:
   name: List tools
   description: >-
     Return the external LLM tools enabled in LLM Bridge, including their API ID,
-    description, and JSON parameter schema.
-  fields: {}
+    description, and JSON parameter schema. Optionally restrict the result to
+    one API.
+  fields:
+    api_id:
+      name: API ID
+      description: >-
+        Optional ID of the LLM API whose tools should be returned. Omit to
+        return all enabled tools.
+      required: false
+      example: assist
+      selector:
+        text:
 
 call_tool:
   name: Call tool

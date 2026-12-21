@@ -19,8 +19,23 @@ ALL_TOOLS = "*"
 CONF_APIS = "apis"
 CONF_ALL_TOOLS = "all_tools"
 
+# Optional bridge-local descriptions. The stored format is:
+# {
+#   "descriptions": {
+#     "apis": {"<api_id>": "description"},
+#     "tools": {"<api_id>": {"<tool_name>": "description"}}
+#   }
+# }
+CONF_DESCRIPTIONS = "descriptions"
+CONF_API_DESCRIPTIONS = "apis"
+CONF_TOOL_DESCRIPTIONS = "tools"
+MAX_DESCRIPTION_LENGTH = 500
+
+SERVICE_LIST_APIS = "list_apis"
 SERVICE_LIST_TOOLS = "list_tools"
 SERVICE_CALL_TOOL = "call_tool"
 
+LLM_TOOL_LIST_APIS = f"{DOMAIN}__list_apis"
+LLM_TOOL_LIST_TOOLS_IN_API = f"{DOMAIN}__list_tools_in_api"
 LLM_TOOL_LIST = f"{DOMAIN}__list_external_tools"
 LLM_TOOL_CALL = f"{DOMAIN}__call_external_tool"

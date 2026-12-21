@@ -12,7 +12,7 @@ from .const import (
     DOMAIN,
     LEGACY_CONF_LLM_HASS_API,
 )
-from .core import BridgeRuntimeData, parse_selection
+from .core import BridgeRuntimeData, parse_descriptions, parse_selection
 from .services import async_setup_services, async_unload_services
 
 type LLMBridgeConfigEntry = ConfigEntry[BridgeRuntimeData]
@@ -44,7 +44,10 @@ async def async_migrate_entry(
 
 async def async_setup_entry(hass: HomeAssistant, entry: LLMBridgeConfigEntry) -> bool:
     """Set up LLM Bridge from a config entry."""
-    entry.runtime_data = BridgeRuntimeData(selection=parse_selection(entry.options))
+    entry.runtime_data = BridgeRuntimeData(
+        selection=parse_selection(entry.options),
+        descriptions=parse_descriptions(entry.options),
+    )
     async_setup_services(hass)
     return True
 

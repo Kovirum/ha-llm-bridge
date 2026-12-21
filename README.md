@@ -34,12 +34,18 @@ LLM Bridge reads the same registry and adds two adapters:
 
 | Consumer | Interface | What it receives |
 | --- | --- | --- |
-| Scripts, automations, third-party integrations | `ha_llm_bridge.list_tools` and `ha_llm_bridge.call_tool` | Tool descriptions, JSON parameter schemas, and tool results |
-| Tool-calling LLM flows | `ha_llm_bridge__list_external_tools` and `ha_llm_bridge__call_external_tool` | A discovery tool and a generic call tool |
+| Scripts, automations, third-party integrations | `ha_llm_bridge.list_apis`, `ha_llm_bridge.list_tools`, and `ha_llm_bridge.call_tool` | API summaries, tool descriptions and JSON schemas, and tool results |
+| Tool-calling LLM flows | `ha_llm_bridge__list_apis`, `ha_llm_bridge__list_tools_in_api`, and `ha_llm_bridge__call_external_tool` | A cascading API and tool discovery flow with a generic call tool |
 
-The adapter for LLM flows is intentionally generic. An LLM can first list the enabled tools together with their parameter schemas, then call the required tool with its arguments. Tool-calling names are prefixed with `ha_llm_bridge__` as required by current Home Assistant versions.
+The adapter for LLM flows is intentionally generic. Discovery can be cascaded to keep the model context small:
 
-LLM Bridge's own tools are never listed or forwarded, so a model cannot recursively call the bridge through itself.
+1. List the enabled APIs with their names, optional descriptions, and exposed tool counts.
+2. Choose an API and list only its tools with their parameter schemas.
+3. Call the required tool with its arguments and the chosen API ID.
+
+The flat `list_tools` service and `ha_llm_bridge__list_external_tools` LLM tool remain available for compatibility. They return every enabled tool in one response. Tool-calling names are prefixed with `ha_llm_bridge__` as required by current Home Assistant versions.
+
+LLM Bridge's own tools are never listed or forwarded, so a model cannot recursively call the bridge through itself. Discovery results are evaluated for the caller on each request and are not cached between requests, so permissions and context-dependent tool sets stay current.
 
 ## Configuration
 
@@ -71,13 +77,74 @@ The stored options use this format:
 }
 ```
 
+### API and tool descriptions
+
+Home Assistant does not provide descriptions for LLM APIs, and some tools may have descriptions that are too short or unclear for your use case. LLM Bridge can supply optional descriptions for its own discovery responses through **Configure > Descriptions**.
+
+- An API description is returned by `list_apis` and `ha_llm_bridge__list_apis`. If none is configured, the description is an empty string.
+- A tool description overrides the upstream tool description in `list_tools` and `ha_llm_bridge__list_tools_in_api`. If none is configured, the upstream description is used; if that is also missing, the description is an empty string.
+- Descriptions are optional and limited to 500 characters. Emptying a field removes the bridge-local description or override.
+- Descriptions are bridge-local metadata: Home Assistant and the original integration do not see them.
+- Descriptions never affect visibility or permissions. An API or tool must already be enabled and available to the caller before its description is returned.
+- Do not put secrets in descriptions. They are included in tool discovery responses sent to the LLM.
+- Descriptions for temporarily unavailable APIs and tools are preserved in the configuration. For an API that exposes all tools, descriptions can be set for tools known at the time of configuration; tools added later use their upstream descriptions until configured.
+
+The stored options use separate optional keys for descriptions:
+
+```json
+{
+  "tools": {
+    "assist": ["HassTurnOn"]
+  },
+  "descriptions": {
+    "apis": {
+      "assist": "Controls lights, switches, and other Home Assistant entities"
+    },
+    "tools": {
+      "assist": {
+        "HassTurnOn": "Turns on a device or opens a cover by name"
+      }
+    }
+  }
+}
+```
+
 ## Services
 
 The service domain is `ha_llm_bridge`.
 
+### `ha_llm_bridge.list_apis`
+
+Returns the enabled APIs that currently provide at least one available tool for the caller. The service supports response data only.
+
+Each API entry contains:
+
+- `api_id` and `name`: the LLM API identity.
+- `description`: the configured description, or an empty string when none is available.
+- `tool_count`: the number of enabled tools currently available from that API.
+
+Example response:
+
+```json
+{
+  "apis": [
+    {
+      "api_id": "assist",
+      "name": "Assist",
+      "description": "Controls lights, switches, and other Home Assistant entities",
+      "tool_count": 2
+    }
+  ]
+}
+```
+
 ### `ha_llm_bridge.list_tools`
 
 Returns the enabled tools that are currently available. The service supports response data only.
+
+| Field | Required | Description |
+| --- | --- | --- |
+| `api_id` | No | Return only tools from this API. Omit to return the flat list of all enabled tools. |
 
 Each tool entry contains:
 
@@ -109,6 +176,8 @@ Example response:
   ]
 }
 ```
+
+Passing an `api_id` that is disabled, unavailable, or not authorized for the caller returns a service validation error. An authorized API that currently has no available tools returns an empty list.
 
 ### `ha_llm_bridge.call_tool`
 
@@ -184,16 +253,22 @@ response_variable: result
 
 ## LLM tools
 
-LLM Bridge contributes two tools to Home Assistant LLM APIs:
+LLM Bridge contributes four tools to Home Assistant LLM APIs:
 
-- `ha_llm_bridge__list_external_tools` returns the enabled tools with `api_id`, `api_name`, `requires_admin`, `name`, description, JSON parameter schema, and annotations.
+- `ha_llm_bridge__list_apis` returns the enabled APIs with `api_id`, `name`, optional description, and exposed `tool_count`.
+- `ha_llm_bridge__list_tools_in_api` accepts `api_id` and returns only that API's enabled tools with their descriptions and JSON parameter schemas.
+- `ha_llm_bridge__list_external_tools` is the compatibility flat listing of all enabled tools.
 - `ha_llm_bridge__call_external_tool` accepts `tool_name`, an optional `api_id`, and an optional `tool_args` object.
+
+The bridge prompt directs models to prefer `list_apis`, then `list_tools_in_api`, then `call_external_tool` with the same `api_id`. The flat tool remains available for existing prompts and integrations. Calling a tool without `api_id` still works when the name is unambiguous.
 
 The bridge does not expose tools that are not selected in the configuration, and it does not expose its own tools.
 
 ## Permissions and context
 
-- **Permissions are checked on every request.** Admin-only LLM APIs are accessed through Home Assistant's authorized API instance mechanism. If the caller is not an administrator, those APIs are unavailable and are omitted from discovery. A service call without a user in its context cannot access admin-only APIs. Selecting an admin-only API in the configuration flow does not grant access to non-administrators.
+- **Permissions are checked on every request.** Admin-only LLM APIs are accessed through Home Assistant's authorized API instance mechanism. If the caller is not an administrator, those APIs are unavailable and are omitted from API discovery, scoped tool discovery, flat tool discovery, and invocation. A service call without a user in its context cannot access admin-only APIs. Selecting an admin-only API in the configuration flow does not grant access to non-administrators.
+- **Discovery results are not cached between requests.** Tool availability and permissions can depend on the caller and context, so API summaries and tool lists are rebuilt for each request. Only the selected API or APIs are initialized; `list_tools` with `api_id` initializes just that API.
+- **Descriptions do not grant access.** Bridge-local descriptions only decorate APIs and tools that are already enabled and available to the caller. They are stored separately from the allowlist and never make an item discoverable.
 - **Configuration flows are administrator-only.** Admin-only APIs are shown in the API selection step with an `admin only` marker so administrators can configure them, including Home Assistant's own API. Tool discovery inside configuration flows bypasses the admin check only for building this catalog; runtime discovery and invocation always enforce authorization.
 - **Service calls keep the action call context.** The upstream tool receives the service call's context. The request language comes from the Home Assistant configuration. The device ID is not set, and the assistant identifier is `conversation`. Scripts and automations without an administrator user in their context cannot call admin-only APIs; call them from an administrator context, such as an authenticated administrator session or API token.
 - **LLM tool calls keep the incoming LLM context unchanged.** Tool availability and permission checks see the same context as the originating conversation.
@@ -211,7 +286,10 @@ Version 0.3.0 changes how configuration is stored. Config entries are migrated a
 
 ## Troubleshooting
 
-- **`list_tools` returns an empty list.** Check that the integration has a config entry, that at least one API and one tool are selected, and that the caller is allowed to use that API.
+- **`list_apis` returns an empty list.** Check that the integration has a config entry, that at least one API and one tool are selected, that the API is currently loaded, and that the caller is allowed to use that API and at least one of its tools.
+- **`list_tools` returns an empty list.** Check that the integration has a config entry, that at least one API and one tool are selected, and that the caller is allowed to use that API. With `api_id`, the API must also currently provide at least one enabled tool.
+- **`list_tools` with `api_id` reports that the API is not available.** The API may be disabled, missing, temporarily broken, or restricted to administrators while the caller is not an administrator. The error intentionally does not distinguish these cases.
+- **An API description is empty.** Home Assistant does not provide API descriptions natively. Configure one in **Configure > Descriptions**. Tool descriptions fall back to the upstream description when no override is configured.
 - **A tool is enabled but missing from the list.** The upstream API may not provide that tool for the current context, or the caller may not have permission to use the API. For tools that appear only in some contexts, enable **Expose all tools** for the API.
 - **`api_id` is required.** Two or more enabled APIs provide a tool with the same name. Call `list_tools` and pass the required `api_id`.
 - **A tool call fails with invalid arguments.** Compare `tool_args` with the `parameters` JSON Schema returned by `list_tools`.

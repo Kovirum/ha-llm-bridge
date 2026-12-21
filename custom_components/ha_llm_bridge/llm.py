@@ -11,14 +11,94 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers import llm
 
-from .const import DOMAIN, LLM_TOOL_CALL, LLM_TOOL_LIST
+from .const import (
+    DOMAIN,
+    LLM_TOOL_CALL,
+    LLM_TOOL_LIST,
+    LLM_TOOL_LIST_APIS,
+    LLM_TOOL_LIST_TOOLS_IN_API,
+)
 from .core import (
+    ToolNotAvailableError,
     async_call_external_tool,
+    async_list_apis,
     async_list_selected_tools,
-    get_loaded_selection,
+    get_loaded_bridge_data,
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+
+class ListApisTool(llm.Tool):
+    """Tool to list external LLM APIs enabled in LLM Bridge."""
+
+    name = LLM_TOOL_LIST_APIS
+    title = "List external APIs"
+    description = (
+        "Returns external LLM APIs currently available through LLM Bridge with "
+        "their IDs, names, optional descriptions, and tool counts. Prefer this "
+        f"before {LLM_TOOL_LIST_TOOLS_IN_API} and {LLM_TOOL_CALL}."
+    )
+    parameters = probatio.Schema({})
+    integration = DOMAIN
+
+    async def async_call(
+        self,
+        hass: HomeAssistant,
+        tool_input: llm.ToolInput,
+        llm_context: llm.LLMContext,
+    ) -> llm.ToolResult:
+        """Return enabled external APIs."""
+        bridge_data = get_loaded_bridge_data(hass)
+        apis = await async_list_apis(
+            hass,
+            bridge_data.selection,
+            llm_context,
+            bridge_data.descriptions,
+        )
+        return llm.ToolResult(data={"apis": [api.as_dict() for api in apis]})
+
+
+class ListToolsInApiTool(llm.Tool):
+    """Tool to list external tools exposed by one LLM API."""
+
+    name = LLM_TOOL_LIST_TOOLS_IN_API
+    title = "List tools in external API"
+    description = (
+        "Returns the enabled external tools provided by one LLM API, including "
+        "their descriptions and JSON parameter schemas. Use this after "
+        f"{LLM_TOOL_LIST_APIS}, then pass the same api_id to {LLM_TOOL_CALL}."
+    )
+    parameters = probatio.Schema(
+        {
+            probatio.Required(
+                "api_id",
+                description="ID of the external LLM API returned by list_apis.",
+            ): str,
+        }
+    )
+    integration = DOMAIN
+
+    async def async_call(
+        self,
+        hass: HomeAssistant,
+        tool_input: llm.ToolInput,
+        llm_context: llm.LLMContext,
+    ) -> llm.ToolResult:
+        """Return tools provided by one external API."""
+        api_id = tool_input.tool_args["api_id"]
+        bridge_data = get_loaded_bridge_data(hass)
+        try:
+            tools = await async_list_selected_tools(
+                hass,
+                bridge_data.selection,
+                llm_context,
+                bridge_data.descriptions,
+                api_id=api_id,
+            )
+        except ToolNotAvailableError as err:
+            return llm.ToolResult(data={"error": str(err)}, error=True)
+        return llm.ToolResult(data={"tools": [tool.as_dict() for tool in tools]})
 
 
 class ListExternalToolsTool(llm.Tool):
@@ -27,9 +107,10 @@ class ListExternalToolsTool(llm.Tool):
     name = LLM_TOOL_LIST
     title = "List external tools"
     description = (
-        "Returns all external LLM tools currently enabled in LLM Bridge, "
-        "including their API ID, name, description, and JSON parameter schema. "
-        f"Call this before {LLM_TOOL_CALL}."
+        "Compatibility tool that returns every external LLM tool enabled in "
+        "LLM Bridge, including its API ID, name, description, and JSON "
+        "parameter schema. Prefer the cascading discovery tools "
+        f"{LLM_TOOL_LIST_APIS} and {LLM_TOOL_LIST_TOOLS_IN_API} to save context."
     )
     parameters = probatio.Schema({})
     integration = DOMAIN
@@ -41,8 +122,13 @@ class ListExternalToolsTool(llm.Tool):
         llm_context: llm.LLMContext,
     ) -> llm.ToolResult:
         """Return enabled external tools."""
-        selection = get_loaded_selection(hass)
-        tools = await async_list_selected_tools(hass, selection, llm_context)
+        bridge_data = get_loaded_bridge_data(hass)
+        tools = await async_list_selected_tools(
+            hass,
+            bridge_data.selection,
+            llm_context,
+            bridge_data.descriptions,
+        )
         return llm.ToolResult(data={"tools": [tool.as_dict() for tool in tools]})
 
 
@@ -53,8 +139,10 @@ class CallExternalToolTool(llm.Tool):
     title = "Call external tool"
     description = (
         "Calls an external LLM tool enabled in LLM Bridge by its name. "
-        f"Use {LLM_TOOL_LIST} first to discover available tools and their "
-        "arguments. Pass api_id when more than one API provides the tool name."
+        f"Use {LLM_TOOL_LIST_APIS} and {LLM_TOOL_LIST_TOOLS_IN_API} first to "
+        "discover available tools and their arguments. Pass the api_id returned "
+        "by those tools; it is required when more than one API provides the "
+        "same tool name."
     )
     parameters = probatio.Schema(
         {
@@ -85,11 +173,11 @@ class CallExternalToolTool(llm.Tool):
         llm_context: llm.LLMContext,
     ) -> llm.ToolResult:
         """Call an enabled external tool."""
-        selection = get_loaded_selection(hass)
+        bridge_data = get_loaded_bridge_data(hass)
         try:
             return await async_call_external_tool(
                 hass,
-                selection,
+                bridge_data.selection,
                 llm_context,
                 tool_input.tool_args["tool_name"],
                 tool_input.tool_args.get("tool_args") or {},
@@ -117,9 +205,18 @@ def async_get_tools(
 ) -> LLMTools | None:
     """Return the LLM Bridge tools for an LLM API."""
     return LLMTools(
-        tools=[ListExternalToolsTool(), CallExternalToolTool()],
+        tools=[
+            ListApisTool(),
+            ListToolsInApiTool(),
+            ListExternalToolsTool(),
+            CallExternalToolTool(),
+        ],
         prompt=(
-            f"Use {LLM_TOOL_LIST} to discover which external tools are enabled, "
-            f"then use {LLM_TOOL_CALL} to invoke one of them."
+            f"To use external tools, first call {LLM_TOOL_LIST_APIS} to choose "
+            f"an API, then call {LLM_TOOL_LIST_TOOLS_IN_API} for that API to "
+            f"get tool names and arguments, then call {LLM_TOOL_CALL} with the "
+            "chosen tool name and api_id. Use the compatibility tool "
+            f"{LLM_TOOL_LIST} only when a flat list of every enabled tool is "
+            "explicitly needed."
         ),
     )

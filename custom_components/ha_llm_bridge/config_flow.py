@@ -19,22 +19,30 @@ from homeassistant.helpers.selector import (
     SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
+    TextSelector,
+    TextSelectorConfig,
 )
 
 from .const import (
     ALL_TOOLS,
     CONF_ALL_TOOLS,
     CONF_APIS,
+    CONF_DESCRIPTIONS,
     CONF_TOOLS,
     CONFIG_ENTRY_VERSION,
     DOMAIN,
+    MAX_DESCRIPTION_LENGTH,
     NAME,
 )
 from .core import (
+    BridgeDescriptions,
     RawToolSelection,
     async_discover_apis,
     create_llm_context,
+    normalize_description,
+    parse_descriptions,
     parse_selection,
+    serialize_descriptions,
     serialize_selection,
 )
 
@@ -93,6 +101,29 @@ class _BridgeSelectionFlowMixin:
         self._bridge_pending_apis: list[str] = []
         self._bridge_position = 0
         self._bridge_new_selection: RawToolSelection = {}
+        descriptions = parse_descriptions(self._flow_options())
+        self._bridge_api_descriptions: dict[str, str] = dict(descriptions.apis)
+        self._bridge_tool_descriptions: dict[str, dict[str, str]] = {
+            api_id: dict(tools) for api_id, tools in descriptions.tools.items()
+        }
+        self._bridge_description_api_id: str | None = None
+        self._bridge_description_tool_name: str | None = None
+
+    def _current_descriptions(self) -> BridgeDescriptions:
+        """Return a snapshot of descriptions edited in this flow."""
+        return BridgeDescriptions(
+            dict(self._bridge_api_descriptions),
+            {
+                api_id: dict(tools)
+                for api_id, tools in self._bridge_tool_descriptions.items()
+            },
+        )
+
+    def _description_too_long(self, value: Any) -> bool:
+        """Return whether a description exceeds the configured length limit."""
+        if not isinstance(value, str):
+            return False
+        return len(" ".join(value.split())) > MAX_DESCRIPTION_LENGTH
 
     def _flow_options(self) -> dict[str, Any]:
         """Return the currently stored options used to seed the flow."""
@@ -296,6 +327,270 @@ class _BridgeSelectionFlowMixin:
             },
         )
 
+    async def async_step_descriptions_api(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Choose an API whose bridge-local descriptions should be edited."""
+        await self._async_load_catalog()
+        entries = self._api_entries()
+        if not entries:
+            return self.async_abort(reason="no_apis")
+
+        options = [
+            SelectOptionDict(value=entry.api_id, label=_api_label(entry))
+            for entry in entries
+        ]
+        valid_ids = {entry.api_id for entry in entries}
+
+        if user_input is not None:
+            api_id = str(user_input.get("api_id") or "")
+            if api_id in valid_ids:
+                self._bridge_description_api_id = api_id
+                return await self.async_step_descriptions_menu()
+            return self.async_show_form(
+                step_id="descriptions_api",
+                data_schema=probatio.Schema(
+                    {
+                        probatio.Required("api_id"): SelectSelector(
+                            SelectSelectorConfig(options=options)
+                        ),
+                    }
+                ),
+                errors={"api_id": "invalid_api"},
+            )
+
+        default_api = self._bridge_description_api_id
+        if default_api not in valid_ids:
+            default_api = entries[0].api_id
+        return self.async_show_form(
+            step_id="descriptions_api",
+            data_schema=probatio.Schema(
+                {
+                    probatio.Optional(
+                        "api_id",
+                        default=default_api,
+                    ): SelectSelector(
+                        SelectSelectorConfig(options=options)
+                    ),
+                }
+            ),
+        )
+
+    async def async_step_descriptions_menu(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Choose which description of the selected API to edit."""
+        api_id = self._bridge_description_api_id
+        if api_id is None:
+            return await self.async_step_descriptions_api()
+
+        entry = self._bridge_apis.get(api_id)
+        api_name = entry.name if entry is not None else api_id
+        return self.async_show_menu(
+            step_id="descriptions_menu",
+            menu_options=[
+                "description_api",
+                "description_tool",
+                "descriptions_done",
+            ],
+            description_placeholders={
+                "api_name": api_name,
+                "api_id": api_id,
+            },
+        )
+
+    async def async_step_description_api(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Edit the optional description of one API."""
+        api_id = self._bridge_description_api_id
+        if api_id is None:
+            return await self.async_step_descriptions_api()
+
+        current = self._bridge_api_descriptions.get(api_id, "")
+        entry = self._bridge_apis.get(api_id)
+        api_name = entry.name if entry is not None else api_id
+
+        if user_input is not None:
+            raw = user_input.get("description", "")
+            if self._description_too_long(raw):
+                return self._show_api_description_form(
+                    api_id,
+                    api_name,
+                    raw,
+                    errors={"description": "description_too_long"},
+                )
+            if description := normalize_description(raw):
+                self._bridge_api_descriptions[api_id] = description
+            else:
+                self._bridge_api_descriptions.pop(api_id, None)
+            return await self.async_step_descriptions_menu()
+
+        return self._show_api_description_form(api_id, api_name, current)
+
+    def _show_api_description_form(
+        self,
+        api_id: str,
+        api_name: str,
+        current: str,
+        *,
+        errors: dict[str, str] | None = None,
+    ) -> ConfigFlowResult:
+        """Show the API description form."""
+        return self.async_show_form(
+            step_id="description_api",
+            data_schema=probatio.Schema(
+                {
+                    probatio.Optional("description", default=current): TextSelector(
+                        TextSelectorConfig(multiline=True)
+                    ),
+                }
+            ),
+            description_placeholders={
+                "api_name": api_name,
+                "api_id": api_id,
+            },
+            errors=errors,
+        )
+
+    async def async_step_description_tool(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Choose a tool whose bridge-local description should be edited."""
+        await self._async_load_catalog()
+        api_id = self._bridge_description_api_id
+        if api_id is None:
+            return await self.async_step_descriptions_api()
+
+        existing = list(self._flow_selection().get(api_id, []))
+        stored = self._bridge_tool_descriptions.get(api_id, {})
+        names = self._tool_names_for(api_id, [*existing, *stored])
+        if not names:
+            return await self.async_step_descriptions_menu()
+
+        entry = self._bridge_apis.get(api_id)
+        native = entry.tools if entry is not None else {}
+        options = [
+            SelectOptionDict(
+                value=name,
+                label=_tool_label(
+                    name,
+                    stored.get(name) or native.get(name, ""),
+                    name in native or name in stored,
+                ),
+            )
+            for name in names
+        ]
+
+        if user_input is not None:
+            tool_name = str(user_input.get("tool") or "")
+            if tool_name in names:
+                self._bridge_description_tool_name = tool_name
+                return await self.async_step_description_tool_value()
+            return self.async_show_form(
+                step_id="description_tool",
+                data_schema=probatio.Schema(
+                    {
+                        probatio.Required("tool"): SelectSelector(
+                            SelectSelectorConfig(options=options)
+                        ),
+                    }
+                ),
+                description_placeholders={"api_id": api_id},
+                errors={"tool": "invalid_tool"},
+            )
+
+        default_tool = self._bridge_description_tool_name
+        if default_tool not in names:
+            default_tool = names[0]
+        return self.async_show_form(
+            step_id="description_tool",
+            data_schema=probatio.Schema(
+                {
+                    probatio.Optional(
+                        "tool",
+                        default=default_tool,
+                    ): SelectSelector(
+                        SelectSelectorConfig(options=options)
+                    ),
+                }
+            ),
+            description_placeholders={"api_id": api_id},
+        )
+
+    async def async_step_description_tool_value(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Edit the optional description of one tool."""
+        api_id = self._bridge_description_api_id
+        tool_name = self._bridge_description_tool_name
+        if api_id is None:
+            return await self.async_step_descriptions_api()
+        if tool_name is None:
+            return await self.async_step_description_tool()
+
+        current = self._bridge_tool_descriptions.get(api_id, {}).get(tool_name, "")
+        if user_input is not None:
+            raw = user_input.get("description", "")
+            if self._description_too_long(raw):
+                return self._show_tool_description_form(
+                    api_id,
+                    tool_name,
+                    raw,
+                    errors={"description": "description_too_long"},
+                )
+            if description := normalize_description(raw):
+                self._bridge_tool_descriptions.setdefault(api_id, {})[
+                    tool_name
+                ] = description
+            else:
+                api_tools = self._bridge_tool_descriptions.get(api_id)
+                if api_tools is not None:
+                    api_tools.pop(tool_name, None)
+                    if not api_tools:
+                        self._bridge_tool_descriptions.pop(api_id, None)
+            self._bridge_description_tool_name = None
+            return await self.async_step_descriptions_menu()
+
+        return self._show_tool_description_form(api_id, tool_name, current)
+
+    def _show_tool_description_form(
+        self,
+        api_id: str,
+        tool_name: str,
+        current: str,
+        *,
+        errors: dict[str, str] | None = None,
+    ) -> ConfigFlowResult:
+        """Show the tool description form."""
+        return self.async_show_form(
+            step_id="description_tool_value",
+            data_schema=probatio.Schema(
+                {
+                    probatio.Optional("description", default=current): TextSelector(
+                        TextSelectorConfig(multiline=True)
+                    ),
+                }
+            ),
+            description_placeholders={
+                "api_id": api_id,
+                "tool_name": tool_name,
+            },
+            errors=errors,
+        )
+
+    async def async_step_descriptions_done(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Save descriptions and finish the options flow."""
+        return self._finish_flow(self._flow_selection())
+
 
 class LLMBridgeConfigFlow(_BridgeSelectionFlowMixin, ConfigFlow, domain=DOMAIN):
     """Handle the initial configuration of LLM Bridge."""
@@ -335,11 +630,30 @@ class LLMBridgeOptionsFlow(_BridgeSelectionFlowMixin, OptionsFlowWithReload):
         return self.config_entry.options
 
     def _finish_flow(self, selection: RawToolSelection) -> ConfigFlowResult:
-        """Save the selected tools. The entry reloads automatically."""
-        return self.async_create_entry(title="", data={CONF_TOOLS: selection})
+        """Save the selected tools and descriptions, then reload the entry."""
+        self._ensure_state()
+        options: dict[str, Any] = {CONF_TOOLS: selection}
+        if descriptions := serialize_descriptions(self._current_descriptions()):
+            options[CONF_DESCRIPTIONS] = descriptions
+        return self.async_create_entry(title="", data=options)
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Manage the options."""
-        return await self._async_step_apis("init", user_input)
+        """Choose whether to edit tool access or descriptions."""
+        return self.async_show_menu(
+            step_id="init",
+            menu_options=["select_tools", "descriptions_api"],
+        )
+
+    async def async_step_select_tools(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Open the API and tool selection flow from the options menu."""
+        return await self.async_step_select_apis()
+
+    async def async_step_select_apis(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Edit which APIs and tools are exposed."""
+        return await self._async_step_apis("select_apis", user_input)

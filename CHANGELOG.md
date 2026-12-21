@@ -5,6 +5,21 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Cascading API discovery through `ha_llm_bridge.list_apis` and `ha_llm_bridge__list_apis`, returning only authorized APIs with at least one currently available enabled tool, their names, descriptions, and exposed tool counts.
+- Scoped tool discovery through the optional `api_id` field of `ha_llm_bridge.list_tools` and the new `ha_llm_bridge__list_tools_in_api` LLM tool.
+- Optional bridge-local API descriptions and per-tool description overrides, configurable under **Configure > Descriptions** and exposed in discovery responses without affecting allowlist visibility or permissions.
+- Config flow menu separating tool access configuration from description editing.
+
+### Changed
+
+- LLM tool instructions prefer the API-to-tools-to-call cascade while keeping the flat `ha_llm_bridge__list_external_tools` tool and calls without `api_id` compatible.
+- Discovery results are built per request without cross-request caching so authorization and context-dependent tool sets remain current. API summaries count tools without serializing their parameter schemas.
+- Existing service and LLM tool names, response formats, and invocation behavior are preserved.
+
 ## [0.3.1] - 2026-12-15
 
 ### Added
