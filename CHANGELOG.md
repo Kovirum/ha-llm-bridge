@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0-beta.3] - 2026-12-21
+
+### Fixed
+
+- Clearing a prefilled API description now removes the saved description instead of keeping the old value through a schema default.
+- Tool description fields now show the saved override, or the upstream tool description when no override exists, and clearing the field restores the upstream description.
+- Description fields use non-binding suggested values, so unchanged upstream descriptions are not saved as unnecessary overrides.
+
+### Changed
+
+- Options changes are applied to the loaded config entry runtime data in place instead of reloading the entry. Services are no longer unregistered and re-registered after editing descriptions or tool access, preventing stale response-only service metadata in already open Home Assistant pages.
+
 ## [0.4.0-beta.2] - 2026-12-21
 
 ### Fixed
@@ -62,6 +74,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Legacy voluptuous schema conversion and global mutable state in `hass.data`.
 - Implicit "all APIs" mode and YAML-only setup behavior.
 
+[0.4.0-beta.3]: https://github.com/Kovirum/ha-llm-bridge/releases/tag/v0.4.0-beta.3
 [0.4.0-beta.2]: https://github.com/Kovirum/ha-llm-bridge/releases/tag/v0.4.0-beta.2
 [0.4.0-beta.1]: https://github.com/Kovirum/ha-llm-bridge/releases/tag/v0.4.0-beta.1
 [0.3.1]: https://github.com/Kovirum/ha-llm-bridge/releases/tag/v0.3.1
